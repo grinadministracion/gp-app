@@ -1,0 +1,94 @@
+:root {
+  --azul: #073551;
+  --celeste: #3c91af;
+  --fondo-suave: #eaf3f7;
+  --texto: #1c2730;
+  --texto-suave: #5b6b77;
+  --borde: #d6e2e8;
+  --rojo: #b3261e;
+  --radio: 10px;
+  --nav-alto: 64px;
+  --nav-ancho: 220px;
+  font-family: Arial, Helvetica, sans-serif;
+  color: var(--texto);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #fff; }
+[hidden] { display: none !important; }
+button { font: inherit; cursor: pointer; }
+
+/* Pantallas centradas: carga y login */
+.pantalla-centro {
+  min-height: 100vh;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; padding: 24px; text-align: center;
+  background: linear-gradient(180deg, #fff 0%, var(--fondo-suave) 100%);
+}
+.pantalla-centro h1 { color: var(--azul); font-size: 22px; margin: 8px 0 0; }
+.logo-grande { width: min(280px, 70vw); height: auto; }
+.texto-suave { color: var(--texto-suave); margin: 0; }
+.alerta {
+  max-width: 420px; margin: 8px 0 0; padding: 12px 14px; border-radius: var(--radio);
+  background: #fdecea; color: var(--rojo); font-size: 14px; text-align: left;
+}
+
+/* Barra superior */
+.barra {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; gap: 12px;
+  height: 56px; padding: 0 12px; padding-top: env(safe-area-inset-top);
+  background: var(--azul); color: #fff;
+}
+.barra-logo { height: 34px; width: auto; }
+.barra-usuario { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; }
+#usuario-nombre { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip { padding: 2px 8px; border-radius: 999px; background: var(--celeste); font-size: 12px; white-space: nowrap; }
+.boton-icono { background: none; border: 0; color: inherit; font-size: 22px; width: 40px; height: 40px; border-radius: 50%; }
+.boton-icono:hover { background: rgba(255, 255, 255, .12); }
+.menu {
+  position: absolute; right: 8px; top: 52px; min-width: 220px;
+  background: #fff; color: var(--texto); border: 1px solid var(--borde); border-radius: var(--radio);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .12); overflow: hidden;
+}
+.menu button { display: block; width: 100%; padding: 12px 16px; text-align: left; background: none; border: 0; }
+.menu button:hover { background: var(--fondo-suave); }
+
+/* Navegación: abajo en el celular, al costado en la PC */
+.navegacion {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  display: flex; height: calc(var(--nav-alto) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  background: #fff; border-top: 1px solid var(--borde);
+}
+.navegacion a {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  color: var(--texto-suave); text-decoration: none; font-size: 11px; min-width: 0;
+}
+.navegacion a .ico { font-size: 20px; line-height: 1; }
+.navegacion a.activo { color: var(--azul); font-weight: 700; }
+.contenido { padding: 16px; padding-bottom: calc(var(--nav-alto) + 24px + env(safe-area-inset-bottom)); max-width: 1100px; }
+
+@media (min-width: 900px) {
+  .navegacion {
+    top: 56px; bottom: 0; right: auto; width: var(--nav-ancho); height: auto;
+    flex-direction: column; padding: 12px 8px; border-top: 0; border-right: 1px solid var(--borde);
+    background: var(--fondo-suave);
+  }
+  .navegacion a { flex: 0 0 auto; flex-direction: row; justify-content: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--radio); font-size: 15px; }
+  .navegacion a.activo { background: #fff; }
+  .contenido { margin-left: var(--nav-ancho); padding: 24px 32px; }
+}
+
+/* Contenido */
+h2 { color: var(--azul); font-size: 20px; margin: 4px 0 16px; }
+.tarjeta { border: 1px solid var(--borde); border-radius: var(--radio); padding: 16px; margin-bottom: 12px; background: #fff; }
+.tarjeta h3 { margin: 0 0 6px; font-size: 16px; color: var(--azul); }
+.tarjeta p { margin: 0; color: var(--texto-suave); font-size: 14px; }
+.pronto { display: inline-block; margin-top: 8px; font-size: 12px; color: var(--celeste); font-weight: 700; }
+
+.aviso {
+  position: fixed; left: 50%; bottom: calc(var(--nav-alto) + 16px); transform: translateX(-50%);
+  background: var(--texto); color: #fff; padding: 10px 16px; border-radius: var(--radio); font-size: 14px; z-index: 20;
+  max-width: 90vw;
+}

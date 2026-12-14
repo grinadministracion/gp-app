@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#073551">
+  <title>GP App · Grin Proyectos</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <!-- Pantalla de carga / error de configuración -->
+  <section id="pantalla-carga" class="pantalla-centro">
+    <img src="icons/logo.png" alt="Grin Proyectos" class="logo-grande">
+    <p id="carga-mensaje" class="texto-suave">Cargando…</p>
+  </section>
+
+  <!-- Pantalla de inicio de sesión -->
+  <section id="pantalla-login" class="pantalla-centro" hidden>
+    <img src="icons/logo.png" alt="Grin Proyectos" class="logo-grande">
+    <h1>Órdenes de servicio</h1>
+    <p class="texto-suave">Ingresá con tu cuenta de Google.</p>
+    <div id="boton-google"></div>
+    <p id="login-error" class="alerta" hidden></p>
+  </section>
+
+  <!-- App -->
+  <div id="app" hidden>
+    <header class="barra">
+      <img src="icons/logo-blanco.png" alt="Grin Proyectos" class="barra-logo">
+      <div class="barra-usuario">
+        <span id="usuario-nombre"></span>
+        <span id="usuario-rol" class="chip"></span>
+      </div>
+      <button id="boton-menu-usuario" class="boton-icono" aria-label="Cuenta">⋮</button>
+      <div id="menu-usuario" class="menu" hidden>
+        <button id="boton-instalar" hidden>Instalar en este dispositivo</button>
+        <button id="boton-salir">Cerrar sesión</button>
+      </div>
+    </header>
+    <nav id="navegacion" class="navegacion"></nav>
+    <main id="contenido" class="contenido"></main>
+  </div>
+
+  <div id="aviso" class="aviso" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
