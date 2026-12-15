@@ -806,24 +806,36 @@
     return new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => mal(new Error('No se pudo leer el archivo.')); r.readAsDataURL(file); });
   }
 
-  /** Achica una imagen a lado máximo `max` px en JPEG. */
-  function achicarImagen(file, max, calidad) {
+  /** Decodifica la imagen: primero con createImageBitmap y, si falla, con <img>. */
+  async function decodificarImagen(file) {
+    if (window.createImageBitmap) {
+      try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { /* se prueba con <img> */ }
+    }
     return new Promise((ok, mal) => {
       const url = URL.createObjectURL(file);
       const img = new Image();
-      img.onload = () => {
-        const esc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-        const cv = document.createElement('canvas');
-        cv.width = Math.round(img.naturalWidth * esc); cv.height = Math.round(img.naturalHeight * esc);
-        const ctx = cv.getContext('2d');
-        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
-        ctx.drawImage(img, 0, 0, cv.width, cv.height);
-        URL.revokeObjectURL(url);
-        ok(cv.toDataURL('image/jpeg', calidad));
-      };
+      img.onload = () => { ok(img); setTimeout(() => URL.revokeObjectURL(url), 1000); };
       img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('No se pudo abrir la imagen ' + file.name + '.')); };
       img.src = url;
     });
+  }
+
+  /** Achica una imagen a lado máximo `max` px en JPEG. Devuelve null si el navegador no puede abrirla. */
+  async function achicarImagen(file, max, calidad, fuente) {
+    let img = fuente;
+    if (!img) {
+      try { img = await decodificarImagen(file); } catch (e) { return null; }
+    }
+    const ancho = img.naturalWidth || img.width, alto = img.naturalHeight || img.height;
+    if (!ancho || !alto) return null;
+    const esc = Math.min(1, max / Math.max(ancho, alto));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(ancho * esc)); cv.height = Math.max(1, Math.round(alto * esc));
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+    try { ctx.drawImage(img, 0, 0, cv.width, cv.height); } catch (e) { return null; }
+    const url = cv.toDataURL('image/jpeg', calidad);
+    return url.length > 100 ? url : null;
   }
 
   function seccionFotos(o, adjuntos) {
@@ -832,6 +844,7 @@
     selTipo.addEventListener('change', () => { estado.ultimoTipoAdjunto = selTipo.value; });
     const desc = h('input', { placeholder: 'Descripción (opcional)' });
     const progreso = h('p', { class: 'nota', hidden: true });
+    const inputCamara = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: (e) => subir(e.target.files, true) });
     const inputFotos = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: (e) => subir(e.target.files, true) });
     const inputArchivo = h('input', { type: 'file', hidden: true, onchange: (e) => subir(e.target.files, false) });
 
@@ -845,9 +858,22 @@
         progreso.textContent = 'Subiendo ' + n + ' de ' + files.length + '…';
         try {
           const esImg = sonFotos || /^image\//.test(f.type);
-          if (!esImg && f.size > 15 * 1024 * 1024) throw new Error(f.name + ' pesa más de 15 MB.');
-          const archivo = esImg ? await achicarImagen(f, 1600, 0.82) : await leerArchivo(f);
-          const miniatura = esImg ? await achicarImagen(f, 360, 0.7) : null;
+          let archivo = null, miniatura = null;
+          if (esImg) {
+            let fuente = null;
+            try { fuente = await decodificarImagen(f); } catch (e) { fuente = null; }
+            if (fuente) {
+              archivo = await achicarImagen(f, 1600, 0.82, fuente);
+              miniatura = await achicarImagen(f, 360, 0.7, fuente);
+              if (fuente.close) fuente.close();
+            }
+          }
+          if (!archivo) {
+            // El teléfono no pudo achicarla (formato raro o foto enorme): se sube tal cual.
+            if (f.size > 15 * 1024 * 1024) throw new Error(f.name + ' pesa más de 15 MB y no se pudo achicar.');
+            archivo = await leerArchivo(f);
+            if (esImg && !/^data:image\//.test(archivo)) archivo = archivo.replace(/^data:[^;]*;/, 'data:image/jpeg;');
+          }
           await api('subirAdjunto', { ID_Orden: o.ID_Orden, Tipo: selTipo.value, Descripcion: desc.value, nombre: f.name, mime: f.type, archivo, miniatura });
         } catch (err) { aviso(err.message, 'error'); }
       }
@@ -879,9 +905,10 @@
       adjuntos.length ? grilla : h('p', { class: 'nota' }, 'Todavía no hay fotos.'),
       h('div', { class: 'fila-agregar envolver' }, selTipo, desc),
       h('div', { class: 'fila-agregar envolver' },
-        h('button', { class: 'boton', onclick: () => inputFotos.click() }, '📷 Agregar fotos'),
+        h('button', { class: 'boton', onclick: () => inputCamara.click() }, '📷 Sacar foto'),
+        h('button', { class: 'boton secundario', onclick: () => inputFotos.click() }, '🖼 Galería'),
         h('button', { class: 'boton secundario', onclick: () => inputArchivo.click() }, '📎 Archivo')),
-      progreso, inputFotos, inputArchivo);
+      progreso, inputCamara, inputFotos, inputArchivo);
   }
 
   async function verAdjunto(a) {
