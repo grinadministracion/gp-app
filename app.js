@@ -1,4 +1,4 @@
-/* GP App · Grin Proyectos — pantallas (fase 2: órdenes y clientes) */
+/* GP App · Grin Proyectos — pantallas (fase 3: trabajo de campo) */
 (function () {
   'use strict';
 
@@ -497,10 +497,11 @@
       dato('Notas internas', o.Notas_internas),
       dato('Alta', fmtFecha(o.Fecha_alta) + (o.Creado_por ? ' · ' + o.Creado_por : ''))) : null;
 
-    const proximamente = h('div', { class: 'tarjeta suave' },
-      h('p', {}, 'Tareas, fotos, partes de trabajo, materiales y firma del cliente'), h('span', { class: 'pronto' }, 'Disponible en la fase 3'));
+    cliente.append(botonUbicacion(o));
+    const campoSecciones = h('div', { class: 'secciones-campo' }, h('p', { class: 'cargando' }, 'Cargando tareas, fotos y partes…'));
+    cargarSeccionesCampo(o, campoSecciones);
 
-    return [volver(esAdmin() ? 'ordenes' : 'mis-ordenes'), cab, botonesEstado, cliente, trabajo, admin, proximamente];
+    return [volver(esAdmin() ? 'ordenes' : 'mis-ordenes'), cab, botonesEstado, cliente, trabajo, admin, campoSecciones];
   }
 
   async function cambiarEstado(o, nuevo, control) {
@@ -712,6 +713,350 @@
       campo('Notas', h('textarea', { name: 'Notas', rows: 3 }, c.Notas || ''))),
     h('div', { class: 'form-acciones' }, boton, h('a', { class: 'boton secundario', href: id ? '#cliente/' + id : '#clientes' }, 'Cancelar')));
     return [volver(id ? 'cliente/' + id : 'clientes'), h('h2', {}, id ? 'Editar cliente' : 'Nuevo cliente'), form];
+  }
+
+  // ================================================================ Fase 3: trabajo de campo
+
+  /** Ventana modal simple. Devuelve {cerrar}. */
+  function modal(titulo, ...contenido) {
+    const fondo = h('div', { class: 'modal-fondo' });
+    const cerrar = () => { fondo.remove(); document.body.classList.remove('con-modal'); };
+    const caja = h('div', { class: 'modal' },
+      h('div', { class: 'modal-cab' }, h('h3', {}, titulo), h('button', { class: 'boton-icono', 'aria-label': 'Cerrar', onclick: cerrar }, '✕')),
+      h('div', { class: 'modal-cuerpo' }, contenido));
+    fondo.append(caja);
+    fondo.addEventListener('click', (e) => { if (e.target === fondo) cerrar(); });
+    document.body.append(fondo);
+    document.body.classList.add('con-modal');
+    return { cerrar, caja };
+  }
+
+  function obtenerUbicacion() {
+    return new Promise((ok, mal) => {
+      if (!navigator.geolocation) return mal(new Error('Este dispositivo no permite obtener la ubicación.'));
+      navigator.geolocation.getCurrentPosition(
+        (p) => ok(p.coords.latitude.toFixed(6) + ', ' + p.coords.longitude.toFixed(6)),
+        (e) => mal(new Error(e.code === 1 ? 'Permiso de ubicación denegado. Activalo en el navegador para esta app.' : 'No se pudo obtener la ubicación.')),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    });
+  }
+
+  function botonUbicacion(o) {
+    return h('button', { class: 'boton secundario chico boton-gps', onclick: async (e) => {
+      const b = e.currentTarget;
+      if (o.Ubicacion && !window.confirm('La obra ya tiene una ubicación guardada. ¿Reemplazarla por tu ubicación actual?')) return;
+      b.disabled = true; b.textContent = 'Obteniendo ubicación…';
+      try {
+        const u = await obtenerUbicacion();
+        await api('guardarUbicacionObra', { id: o.ID_Orden, Ubicacion: u });
+        invalidar('ordenes');
+        aviso('Ubicación de la obra guardada.');
+        mostrarRuta();
+      } catch (err) { aviso(err.message, 'error'); b.disabled = false; b.textContent = '📍 Guardar mi ubicación como la de la obra'; }
+    } }, o.Ubicacion ? '📍 Actualizar ubicación de la obra' : '📍 Guardar mi ubicación como la de la obra');
+  }
+
+  async function cargarSeccionesCampo(o, cont) {
+    try {
+      const d = await api('datosOrden', { id: o.ID_Orden });
+      cont.innerHTML = '';
+      cont.append(seccionTareas(o, d.tareas), seccionFotos(o, d.adjuntos), seccionPartes(o, d.partes),
+        seccionMateriales(o, d.materiales), seccionConformidad(o));
+    } catch (e) {
+      if (['SIN_SESION', 'TOKEN_VENCIDO', 'TOKEN_INVALIDO'].indexOf(e.codigo) !== -1) return;
+      cont.innerHTML = '';
+      cont.append(h('div', { class: 'tarjeta error' }, h('p', {}, e.message), h('button', { class: 'boton', onclick: () => cargarSeccionesCampo(o, cont) }, 'Reintentar')));
+    }
+  }
+
+  const recargarOrden = () => mostrarRuta();
+  const esMio = (mail) => esAdmin() || String(mail || '').toLowerCase() === estado.usuario.email;
+
+  function tarjetaSeccion(titulo, cantidad, ...hijos) {
+    return h('section', { class: 'tarjeta seccion' }, h('h3', {}, titulo, cantidad !== null ? h('span', { class: 'cuenta' }, String(cantidad)) : null), hijos);
+  }
+
+  // ----- Tareas
+  function seccionTareas(o, tareas) {
+    const hechas = tareas.filter((t) => t.Hecha).length;
+    const lista = h('ul', { class: 'checklist' }, tareas.map((t) => h('li', { class: t.Hecha ? 'hecha' : '' },
+      h('label', {}, h('input', { type: 'checkbox', checked: t.Hecha, onchange: async (e) => {
+        const cb = e.target; cb.disabled = true;
+        try { await api('marcarTarea', { id: t.ID_Tarea, hecha: cb.checked }); cb.closest('li').classList.toggle('hecha', cb.checked); } catch (err) { cb.checked = !cb.checked; aviso(err.message, 'error'); }
+        cb.disabled = false;
+      } }), h('span', {}, t.Descripcion)),
+      t.Hecha && t.Hecha_por_nombre ? h('small', {}, t.Hecha_por_nombre) : null,
+      esAdmin() ? h('button', { class: 'borrar', 'aria-label': 'Borrar tarea', onclick: async () => {
+        if (!window.confirm('¿Borrar la tarea "' + t.Descripcion + '"?')) return;
+        try { await api('borrarTarea', { id: t.ID_Tarea }); recargarOrden(); } catch (err) { aviso(err.message, 'error'); }
+      } }, '✕') : null)));
+    const input = h('input', { placeholder: 'Nueva tarea…', 'aria-label': 'Nueva tarea' });
+    const agregar = h('form', { class: 'fila-agregar', onsubmit: async (e) => {
+      e.preventDefault();
+      if (!input.value.trim()) return;
+      const b = agregar.querySelector('button'); b.disabled = true;
+      try { await api('guardarTarea', { ID_Orden: o.ID_Orden, Descripcion: input.value }); recargarOrden(); } catch (err) { aviso(err.message, 'error'); b.disabled = false; }
+    } }, input, h('button', { class: 'boton chico', type: 'submit' }, 'Agregar'));
+    return tarjetaSeccion('Tareas', tareas.length ? hechas + '/' + tareas.length : 0,
+      tareas.length ? lista : h('p', { class: 'nota' }, 'Sin tareas cargadas.'), agregar);
+  }
+
+  // ----- Fotos y archivos
+  function leerArchivo(file) {
+    return new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => mal(new Error('No se pudo leer el archivo.')); r.readAsDataURL(file); });
+  }
+
+  /** Achica una imagen a lado máximo `max` px en JPEG. */
+  function achicarImagen(file, max, calidad) {
+    return new Promise((ok, mal) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const esc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const cv = document.createElement('canvas');
+        cv.width = Math.round(img.naturalWidth * esc); cv.height = Math.round(img.naturalHeight * esc);
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(img, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(url);
+        ok(cv.toDataURL('image/jpeg', calidad));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('No se pudo abrir la imagen ' + file.name + '.')); };
+      img.src = url;
+    });
+  }
+
+  function seccionFotos(o, adjuntos) {
+    const tipos = estado.listas.TipoAdjunto || ['Antes', 'Durante', 'Después', 'Otro'];
+    const selTipo = selectLista('tipo', tipos, estado.ultimoTipoAdjunto || 'Durante', false);
+    selTipo.addEventListener('change', () => { estado.ultimoTipoAdjunto = selTipo.value; });
+    const desc = h('input', { placeholder: 'Descripción (opcional)' });
+    const progreso = h('p', { class: 'nota', hidden: true });
+    const inputFotos = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: (e) => subir(e.target.files, true) });
+    const inputArchivo = h('input', { type: 'file', hidden: true, onchange: (e) => subir(e.target.files, false) });
+
+    async function subir(files, sonFotos) {
+      files = Array.from(files || []);
+      if (!files.length) return;
+      let n = 0;
+      progreso.hidden = false;
+      for (const f of files) {
+        n++;
+        progreso.textContent = 'Subiendo ' + n + ' de ' + files.length + '…';
+        try {
+          const esImg = sonFotos || /^image\//.test(f.type);
+          if (!esImg && f.size > 15 * 1024 * 1024) throw new Error(f.name + ' pesa más de 15 MB.');
+          const archivo = esImg ? await achicarImagen(f, 1600, 0.82) : await leerArchivo(f);
+          const miniatura = esImg ? await achicarImagen(f, 360, 0.7) : null;
+          await api('subirAdjunto', { ID_Orden: o.ID_Orden, Tipo: selTipo.value, Descripcion: desc.value, nombre: f.name, mime: f.type, archivo, miniatura });
+        } catch (err) { aviso(err.message, 'error'); }
+      }
+      progreso.textContent = 'Listo.';
+      recargarOrden();
+    }
+
+    const grilla = h('div', { class: 'grilla-fotos' });
+    const conMini = [];
+    adjuntos.forEach((a) => {
+      const esFoto = !!a.Foto;
+      const cuadro = h('button', { class: 'foto' + (esFoto ? '' : ' archivo'), title: [a.Tipo, a.Descripcion].filter(Boolean).join(' · '),
+        onclick: () => verAdjunto(a) },
+      esFoto ? h('span', { class: 'foto-cargando' }, '…') : h('span', { class: 'archivo-ico' }, '📄'),
+      h('span', { class: 'foto-tipo' }, a.Tipo || ''));
+      cuadro.dataset.id = a.ID_Adjunto;
+      grilla.append(cuadro);
+      if (esFoto) conMini.push(a.ID_Adjunto);
+    });
+    if (conMini.length) {
+      api('miniaturas', { ids: conMini }).then((m) => {
+        Object.keys(m).forEach((id) => {
+          const c = grilla.querySelector('[data-id="' + id + '"]');
+          if (c) { c.querySelector('.foto-cargando')?.remove(); c.prepend(h('img', { src: m[id], alt: '' })); }
+        });
+      }).catch(() => {});
+    }
+    return tarjetaSeccion('Fotos y archivos', adjuntos.length,
+      adjuntos.length ? grilla : h('p', { class: 'nota' }, 'Todavía no hay fotos.'),
+      h('div', { class: 'fila-agregar envolver' }, selTipo, desc),
+      h('div', { class: 'fila-agregar envolver' },
+        h('button', { class: 'boton', onclick: () => inputFotos.click() }, '📷 Agregar fotos'),
+        h('button', { class: 'boton secundario', onclick: () => inputArchivo.click() }, '📎 Archivo')),
+      progreso, inputFotos, inputArchivo);
+  }
+
+  async function verAdjunto(a) {
+    const cuerpo = h('div', { class: 'visor' }, h('p', { class: 'cargando' }, 'Cargando…'));
+    const m = modal([a.ID_Adjunto, a.Tipo].filter(Boolean).join(' · '), cuerpo);
+    try {
+      const r = await api('verAdjunto', { id: a.ID_Adjunto });
+      cuerpo.innerHTML = '';
+      if (a.Foto) cuerpo.append(h('img', { src: r.dataUrl, alt: a.Descripcion || '' }));
+      cuerpo.append(
+        a.Descripcion ? h('p', {}, a.Descripcion) : null,
+        h('p', { class: 'nota' }, fmtFecha(a.Fecha) + (a.Cargado_por_nombre ? ' · ' + a.Cargado_por_nombre : '')),
+        h('div', { class: 'fila-agregar' },
+          h('a', { class: 'boton secundario', href: r.dataUrl, download: r.nombre }, '⬇ Descargar'),
+          r.url ? h('a', { class: 'boton secundario', href: r.url, target: '_blank', rel: 'noopener' }, 'Abrir en Drive') : null,
+          esMio(a.Cargado_por) ? h('button', { class: 'boton peligro', onclick: async () => {
+            if (!window.confirm('¿Borrar este archivo? Se manda a la papelera de Drive.')) return;
+            try { await api('borrarAdjunto', { id: a.ID_Adjunto }); m.cerrar(); recargarOrden(); } catch (err) { aviso(err.message, 'error'); }
+          } }, 'Borrar') : null));
+    } catch (e) { cuerpo.innerHTML = ''; cuerpo.append(h('p', { class: 'alerta' }, e.message)); }
+  }
+
+  // ----- Partes de trabajo
+  function horaAhora() { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+
+  function seccionPartes(o, partes) {
+    const lista = h('div', { class: 'partes' }, partes.map((p) => h('div', { class: 'parte' },
+      h('div', { class: 'fila-sup' }, h('b', {}, fmtFecha(p.Fecha)), h('span', {}, [p.Hora_inicio, p.Hora_fin].filter(Boolean).join(' a ')),
+        h('span', { class: 'nota' }, p.Usuario_nombre),
+        esMio(p.Usuario) ? h('button', { class: 'borrar', 'aria-label': 'Borrar parte', onclick: async () => {
+          if (!window.confirm('¿Borrar este parte?')) return;
+          try { await api('borrarParte', { id: p.ID_Parte }); recargarOrden(); } catch (err) { aviso(err.message, 'error'); }
+        } }, '✕') : null),
+      p.Trabajo_realizado ? h('p', {}, p.Trabajo_realizado) : null,
+      p.Pendientes ? h('p', { class: 'pendiente' }, 'Pendiente: ' + p.Pendientes) : null)));
+    const form = h('form', { class: 'formulario sub', hidden: true, onsubmit: async (e) => {
+      e.preventDefault();
+      const datos = leerFormulario(form);
+      datos.ID_Orden = o.ID_Orden;
+      const b = form.querySelector('button[type=submit]');
+      enviar(form, b, async () => {
+        if (form.querySelector('[name=gps]').checked) {
+          try { datos.Ubicacion = await obtenerUbicacion(); } catch (err) { aviso(err.message + ' Se guarda sin ubicación.', 'error'); }
+        }
+        delete datos.gps;
+        await api('guardarParte', datos);
+        aviso('Parte guardado.');
+        recargarOrden();
+      });
+    } },
+    h('div', { class: 'tres-col' },
+      campo('Fecha', h('input', { name: 'Fecha', type: 'date', value: hoyTexto(), required: true })),
+      campo('Desde', h('input', { name: 'Hora_inicio', type: 'time' })),
+      campo('Hasta', h('input', { name: 'Hora_fin', type: 'time', value: horaAhora() }))),
+    campo('Trabajo realizado *', h('textarea', { name: 'Trabajo_realizado', rows: 3, required: true })),
+    campo('Pendientes', h('textarea', { name: 'Pendientes', rows: 2, placeholder: 'Lo que falta, faltantes, próxima visita…' })),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'gps', checked: true }), ' Guardar mi ubicación actual'),
+    h('div', { class: 'form-acciones' }, h('button', { class: 'boton', type: 'submit' }, 'Guardar parte'),
+      h('button', { class: 'boton secundario', type: 'button', onclick: () => { form.hidden = true; abrir.hidden = false; } }, 'Cancelar')));
+    const abrir = h('button', { class: 'boton', onclick: () => { form.hidden = false; abrir.hidden = true; form.querySelector('textarea').focus(); } }, '+ Nuevo parte de trabajo');
+    return tarjetaSeccion('Partes de trabajo', partes.length, partes.length ? lista : h('p', { class: 'nota' }, 'Sin partes cargados.'), abrir, form);
+  }
+
+  // ----- Materiales
+  function seccionMateriales(o, materiales) {
+    const L = estado.listas;
+    const tabla = h('div', { class: 'materiales' }, materiales.map((m) => h('div', { class: 'material' },
+      h('span', { class: 'mat-desc' }, m.Descripcion),
+      h('span', { class: 'mat-cant' }, [m.Cantidad, m.Unidad].filter((x) => x !== '' && x !== undefined).join(' ')),
+      (() => {
+        const sel = selectLista('Estado', L.EstadoMaterial, m.Estado, false);
+        sel.classList.add('chico');
+        sel.addEventListener('change', async () => {
+          try { await api('guardarMaterial', { ID_Orden: o.ID_Orden, ID_Material: m.ID_Material, Estado: sel.value }); aviso('Material actualizado.'); } catch (err) { sel.value = m.Estado; aviso(err.message, 'error'); }
+        });
+        return sel;
+      })(),
+      esMio(m.Cargado_por) ? h('button', { class: 'borrar', 'aria-label': 'Borrar material', onclick: async () => {
+        if (!window.confirm('¿Borrar "' + m.Descripcion + '"?')) return;
+        try { await api('borrarMaterial', { id: m.ID_Material }); recargarOrden(); } catch (err) { aviso(err.message, 'error'); }
+      } }, '✕') : null)));
+    const form = h('form', { class: 'fila-agregar envolver', onsubmit: async (e) => {
+      e.preventDefault();
+      const datos = leerFormulario(form);
+      if (!datos.Descripcion.trim()) return;
+      datos.ID_Orden = o.ID_Orden;
+      const b = form.querySelector('button'); b.disabled = true;
+      try { await api('guardarMaterial', datos); recargarOrden(); } catch (err) { aviso(err.message, 'error'); b.disabled = false; }
+    } },
+    h('input', { name: 'Descripcion', placeholder: 'Material', class: 'crece' }),
+    h('input', { name: 'Cantidad', type: 'number', step: 'any', min: 0, placeholder: 'Cant.', class: 'angosto', inputmode: 'decimal' }),
+    selectLista('Unidad', L.Unidad, 'u', false),
+    selectLista('Estado', L.EstadoMaterial, 'Usado', false),
+    h('button', { class: 'boton chico', type: 'submit' }, 'Agregar'));
+    return tarjetaSeccion('Materiales', materiales.length, materiales.length ? tabla : h('p', { class: 'nota' }, 'Sin materiales cargados.'), form);
+  }
+
+  // ----- Conformidad, firma y PDF
+  function seccionConformidad(o) {
+    const firmado = !!o.Firmante;
+    return tarjetaSeccion('Conformidad del cliente', null,
+      firmado ? h('p', {}, '✔ Firmó ' + o.Firmante + (o.Fecha_conformidad ? ' el ' + fmtFecha(o.Fecha_conformidad, true) : '') + '.')
+        : h('p', { class: 'nota' }, 'Al terminar, pedile al cliente que firme en la pantalla. Se genera el PDF de la orden con su firma.'),
+      h('div', { class: 'fila-agregar envolver' },
+        h('button', { class: 'boton', onclick: () => pedirFirma(o) }, firmado ? '✍ Volver a firmar' : '✍ Firma del cliente'),
+        h('button', { class: 'boton secundario', onclick: (e) => generarPdf(o, e.currentTarget) }, '📄 PDF de la orden')));
+  }
+
+  function pedirFirma(o) {
+    const lienzo = h('canvas', { class: 'firma' });
+    const nombre = h('input', { placeholder: 'Nombre y apellido', autocomplete: 'off' });
+    const dni = h('input', { placeholder: 'DNI (opcional)', inputmode: 'numeric' });
+    let trazos = 0;
+    const guardar = h('button', { class: 'boton', onclick: async () => {
+      if (!nombre.value.trim()) return aviso('Falta el nombre de quien firma.', 'error');
+      if (!trazos) return aviso('Falta la firma.', 'error');
+      guardar.disabled = true; guardar.textContent = 'Guardando y armando el PDF…';
+      try {
+        const r = await api('guardarConformidad', { id: o.ID_Orden, Firmante: nombre.value, DNI: dni.value, firma: lienzo.toDataURL('image/png') });
+        m.cerrar();
+        invalidar('ordenes');
+        mostrarPdf(r);
+        recargarOrden();
+      } catch (err) { aviso(err.message, 'error'); guardar.disabled = false; guardar.textContent = 'Guardar firma'; }
+    } }, 'Guardar firma');
+    const m = modal('Firma del cliente · ' + o.ID_Orden,
+      h('p', { class: 'nota' }, 'Recibo conforme el trabajo de la orden ' + o.ID_Orden + ' (' + (o.Titulo || '') + ').'),
+      nombre, dni,
+      h('div', { class: 'firma-marco' }, lienzo, h('span', { class: 'firma-linea' }, 'Firme aquí')),
+      h('div', { class: 'fila-agregar' }, guardar,
+        h('button', { class: 'boton secundario', onclick: () => { const c = lienzo.getContext('2d'); c.clearRect(0, 0, lienzo.width, lienzo.height); trazos = 0; } }, 'Borrar')));
+    // Dibujo con dedo o mouse
+    requestAnimationFrame(() => {
+      const r = lienzo.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      lienzo.width = Math.round(r.width * dpr); lienzo.height = Math.round(r.height * dpr);
+      const c = lienzo.getContext('2d');
+      c.scale(dpr, dpr); c.lineWidth = 2.2; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#0b1f33';
+      let dibujando = false;
+      const pos = (e) => { const b = lienzo.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+      lienzo.addEventListener('pointerdown', (e) => { dibujando = true; lienzo.setPointerCapture(e.pointerId); const [x, y] = pos(e); c.beginPath(); c.moveTo(x, y); c.lineTo(x + 0.1, y + 0.1); c.stroke(); trazos++; e.preventDefault(); });
+      lienzo.addEventListener('pointermove', (e) => { if (!dibujando) return; const [x, y] = pos(e); c.lineTo(x, y); c.stroke(); e.preventDefault(); });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => lienzo.addEventListener(ev, () => { dibujando = false; }));
+    });
+  }
+
+  async function generarPdf(o, boton) {
+    const texto = boton.textContent;
+    boton.disabled = true; boton.textContent = 'Armando el PDF…';
+    try { mostrarPdf(await api('generarPdf', { id: o.ID_Orden })); } catch (err) { aviso(err.message, 'error'); }
+    boton.disabled = false; boton.textContent = texto;
+  }
+
+  function dataUrlABlob(dataUrl) {
+    const [cab, b64] = dataUrl.split(',');
+    const mime = cab.match(/data:([^;]+)/)[1];
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  }
+
+  function mostrarPdf(r) {
+    const blob = dataUrlABlob(r.dataUrl);
+    const url = URL.createObjectURL(blob);
+    const archivo = new File([blob], r.nombre, { type: 'application/pdf' });
+    const puedeCompartir = navigator.canShare && navigator.canShare({ files: [archivo] });
+    modal('PDF de la orden',
+      h('p', {}, r.nombre),
+      h('p', { class: 'nota' }, 'Quedó guardado en la carpeta PDF de Drive.'),
+      h('div', { class: 'fila-agregar envolver' },
+        puedeCompartir ? h('button', { class: 'boton', onclick: () => navigator.share({ files: [archivo], title: r.nombre }).catch(() => {}) }, '↗ Compartir (WhatsApp, mail…)') : null,
+        h('a', { class: 'boton secundario', href: url, download: r.nombre }, '⬇ Descargar'),
+        h('a', { class: 'boton secundario', href: url, target: '_blank', rel: 'noopener' }, 'Ver'),
+        r.url ? h('a', { class: 'boton secundario', href: r.url, target: '_blank', rel: 'noopener' }, 'Abrir en Drive') : null));
   }
 
   // ================================================================ Instalación
