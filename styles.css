@@ -173,3 +173,4 @@ a.tarjeta:hover { border-color: var(--celeste); }
 .form-acciones { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 24px; }
 .form-acciones .boton { flex: 1 1 160px; }
 .aviso.error { background: var(--rojo); }
+.aviso { pointer-events: none; }

@@ -485,7 +485,7 @@
       h('h3', {}, 'Trabajo'),
       dato('Rubro', o.Rubro),
       dato('Descripción', o.Descripcion),
-      dato('Programada', fmtFecha(o.Fecha_programada, true)),
+      dato('Programada', o.Fecha_programada ? fmtFecha(o.Fecha_programada, true) + (o.Evento_calendario ? '  · 📅 en Google Calendar' : '') : ''),
       dato('Asignada a', o.Asignado_nombre || (esAdmin() ? 'Sin asignar' : '')),
       dato('Inicio', fmtFecha(o.Fecha_inicio, true)),
       dato('Fin', fmtFecha(o.Fecha_fin, true)),
@@ -509,10 +509,10 @@
     if (confirmar && !window.confirm(confirmar)) { if (control.tagName === 'SELECT') control.value = ''; return; }
     control.disabled = true;
     try {
-      await api('cambiarEstado', { id: o.ID_Orden, estado: nuevo });
+      const r = await api('cambiarEstado', { id: o.ID_Orden, estado: nuevo });
       invalidar('ordenes');
       if (o.ID_Cliente) invalidar('cliente:' + o.ID_Cliente);
-      aviso('Orden ' + o.ID_Orden + ': ' + nuevo);
+      aviso(r.aviso || 'Orden ' + o.ID_Orden + ': ' + nuevo, r.aviso ? 'error' : '');
       mostrarRuta();
     } catch (e) {
       control.disabled = false;
@@ -596,11 +596,13 @@
         if (!datos.nuevoCliente.Nombre.trim()) return aviso('Falta el nombre del cliente nuevo.', 'error');
       }
       if (id) datos.ID_Orden = id;
+      datos._appUrl = location.origin + location.pathname;
       enviar(form, boton, async () => {
         const r = await api('guardarOrden', datos);
         invalidar('ordenes', 'clientes', 'cliente:' + r.ID_Cliente);
         if (o.ID_Cliente) invalidar('cliente:' + o.ID_Cliente);
-        aviso(id ? 'Cambios guardados.' : 'Orden ' + r.ID_Orden + ' creada.');
+        aviso(r.aviso || (id ? 'Cambios guardados.' : 'Orden ' + r.ID_Orden + ' creada.') +
+          (r.Evento_calendario ? ' Agendada en Google Calendar.' : ''), r.aviso ? 'error' : '');
         ir('orden/' + r.ID_Orden);
       });
     } },

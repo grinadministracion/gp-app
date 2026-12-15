@@ -1,6 +1,6 @@
 // Service worker de GP App: guarda las pantallas para que abran rápido.
 // Los datos nunca se guardan acá: siempre se piden al servidor (hace falta señal).
-const CACHE = 'gp-app-v2';
+const CACHE = 'gp-app-v3';
 const ARCHIVOS = [
   './',
   './index.html',
